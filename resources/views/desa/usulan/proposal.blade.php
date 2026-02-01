@@ -81,7 +81,7 @@
                     </tr>
                     <tr>
                         <td style="font-size: 14px">Perihal</td>
-                    <td style="font-size: 14px">: Usulan Kegiatan Desa Mantra Tahun 2026</td>
+                    <td style="font-size: 14px">: Usulan Kegiatan Desa Mantra Tahun 2027</td>
                         <td style="font-size: 14px;padding-left:80px;">&nbsp;&nbsp;&nbsp;&nbsp;Jombang</td>
                     </tr>
                     <tr>
@@ -128,8 +128,10 @@
                                     <td align="center" widtd="5%">{{$no++}}</td>
                                     <td>{{$rk->kamus_nama}}</td>
                                     <td align="center">
-                                    @if($rk->isu_id==35)
+                                    @if($rk->isu_id==35 || $rk->isu_id==5)
                                         {{$rk->subtotal/$rk->kamus_harga}}
+                                    @elseif ($rk->isu_id==6)
+                                        {{$rk->usulan_volume*2}}
                                     @else
                                         {{$rk->usulan_volume}}
                                     @endif
@@ -239,7 +241,7 @@
                     </tr>
                     <tr>
                             <td  style="font-size: 14px">&nbsp;</td>
-                        <td style="font-size: 14px">1. Kepala Bappeda Kabupaten Jombang </td>
+                        <td style="font-size: 14px">1. Kepala Bapperida Kabupaten Jombang </td>
                         <td  style="font-size: 14px">&nbsp;</td>
                     </tr>
                 </tbody>

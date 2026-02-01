@@ -1160,7 +1160,7 @@ END AS usulan_status
     return ['total' => count($select), 'rows' => $select];
   }
 
-  public static function usulanPerKecSemuaDatagrid($input)
+  public static function usulanPerKecSemuaDatagridold($input)
   {
     error_reporting(0);
 
@@ -1228,6 +1228,103 @@ END AS usulan_status
       ];
     }
 
+
+    return ['total' => count($select), 'rows' => $select];
+  }
+
+public static function usulanPerKecSemuaDatagrid($input)
+  {
+    error_reporting(0);
+
+    // 1. Tentukan Tahun Aktif
+    $tahunaktif = $input->tahun ? $input->tahun : TahunAktif::where('is_aktif', '1')->value('tahun');
+
+    // 2. Ambil Data Kecamatan
+    $getkecamatan = Kecamatan::select('id', 'kecamatan_nama')
+      ->where('id', '!=', '1000')
+      ->orderBy('kecamatan_nama', 'asc')
+      ->get();
+
+    // 3. DEFINE NAMA TABEL DARI MODEL (Agar tidak error "Table not found")
+    $tblDesa = (new Desa)->getTable();       // Mengambil nama tabel asli dari model Desa
+    $tblSetting = (new Setting)->getTable(); // Mengambil nama tabel asli dari model Setting
+    $tblUsulan = 'data_usulan';              // Sesuai kode asli Anda menggunakan string ini
+
+    $excludedDesa = [187, 184, 186, 188];
+
+    // -----------------------------------------------------------
+    // QUERY 1: PAGU (Sekarang menggunakan nama tabel dinamis)
+    // -----------------------------------------------------------
+    $paguData = DB::table($tblSetting)
+      ->join($tblDesa, "$tblSetting.desa_id", '=', "$tblDesa.id")
+      ->whereNotIn("$tblDesa.id", $excludedDesa)
+      ->selectRaw("$tblDesa.kecamatan_id, SUM(CAST(setting_batasan_pagu as DECIMAL(20,2))) as total_pagu")
+      ->groupBy("$tblDesa.kecamatan_id")
+      ->pluck('total_pagu', 'kecamatan_id');
+
+    // -----------------------------------------------------------
+    // QUERY 2: USULAN (Sekarang menggunakan nama tabel dinamis)
+    // -----------------------------------------------------------
+    $usulanData = DB::table($tblUsulan)
+      ->join($tblDesa, "$tblUsulan.desa_id", '=', "$tblDesa.id")
+      ->select("$tblDesa.kecamatan_id")
+      // Pending (Status 0)
+      ->selectRaw("SUM(CASE WHEN usulan_status = 0 THEN subtotal ELSE 0 END) as total_pending")
+      ->selectRaw("COUNT(CASE WHEN usulan_status = 0 THEN 1 END) as jml_pending")
+      // Verif (Status 1, 3, 5)
+      ->selectRaw("SUM(CASE WHEN usulan_status IN (1, 3, 5) THEN subtotal ELSE 0 END) as total_verif")
+      ->selectRaw("COUNT(CASE WHEN usulan_status IN (1, 3, 5) THEN 1 END) as jml_verif")
+      // Ditolak (Status 8, 10, 12)
+      ->selectRaw("SUM(CASE WHEN usulan_status IN (8, 10, 12) THEN subtotal ELSE 0 END) as total_ditolak")
+      ->selectRaw("COUNT(CASE WHEN usulan_status IN (8, 10, 12) THEN 1 END) as jml_ditolak")
+      // Catatan (Status 2, 4, 6)
+      ->selectRaw("SUM(CASE WHEN usulan_status IN (2, 4, 6) THEN subtotal ELSE 0 END) as total_catatan")
+      ->selectRaw("COUNT(CASE WHEN usulan_status IN (2, 4, 6) THEN 1 END) as jml_catatan")
+      // Filter Global
+      ->where('usulan_deleted', 0)
+      ->whereNotIn("$tblDesa.id", $excludedDesa)
+      ->where('usulan_tahun', $tahunaktif)
+      ->groupBy("$tblDesa.kecamatan_id")
+      ->get()
+      ->keyBy('kecamatan_id');
+
+    $select = [];
+
+    // -----------------------------------------------------------
+    // MAPPING DATA
+    // -----------------------------------------------------------
+    foreach ($getkecamatan as $gk) {
+      $id = $gk->id;
+
+      // Gunakan null coalescing operator untuk handle data kosong
+      $pagu = isset($paguData[$id]) ? $paguData[$id] : 0;
+      $usulan = isset($usulanData[$id]) ? $usulanData[$id] : null;
+
+      $t_pending = $usulan ? $usulan->total_pending : 0;
+      $j_pending = $usulan ? $usulan->jml_pending : 0;
+      $t_verif   = $usulan ? $usulan->total_verif : 0;
+      $j_verif   = $usulan ? $usulan->jml_verif : 0;
+      $t_ditolak = $usulan ? $usulan->total_ditolak : 0;
+      $j_ditolak = $usulan ? $usulan->jml_ditolak : 0;
+      $t_catatan = $usulan ? $usulan->total_catatan : 0;
+      $j_catatan = $usulan ? $usulan->jml_catatan : 0;
+
+      $select[] = [
+        'total_pending' => (string)$t_pending,
+        'jml_pending'   => $j_pending,
+        'total_verif'   => (string)$t_verif,
+        'jml_verif'     => $j_verif,
+        'total_ditolak' => (string)$t_ditolak,
+        'jml_ditolak'   => $j_ditolak,
+        'jml_catatan'   => $j_catatan,
+        'total_catatan' => (string)$t_catatan,
+        'total_semua'   => $t_pending + $t_verif + $t_ditolak + $t_catatan,
+        'jml_semua'     => $j_pending + $j_verif + $j_ditolak + $j_catatan,
+        'kecamatan_nama'=> $gk->kecamatan_nama,
+        'sisa_pagu'     => $pagu - ($t_pending + $t_verif + $t_ditolak + $t_catatan),
+        'pagu'          => $pagu
+      ];
+    }
 
     return ['total' => count($select), 'rows' => $select];
   }
@@ -1399,9 +1496,10 @@ END AS usulan_status
       $kecamatan_id = base64_decode($input->kci);
     }
     $getdesa = Desa::where('kecamatan_id',  $kecamatan_id)->get();
-    $pagu = Setting::first()->setting_batasan_pagu;
+   
     $select = [];
     foreach ($getdesa as $gd) {
+       $pagu = Setting::where('desa_id', $gd->id)->first()->setting_batasan_pagu;
       $usulanPending = DB::table('data_usulan')
         ->selectRaw('(sum(data_usulan.subtotal)::numeric)::text as total_pending,count(usulan_id) as jml_pending ')
         ->where('usulan_deleted', 0)
@@ -1431,7 +1529,7 @@ END AS usulan_status
         ->where('usulan_tahun', $tahunaktif)
         ->first();
       $sisa =  $pagu - ($usulanPending->total_pending + $usulanVerif->total_verif + $usulanCatatan->total_ditolak + $usulanTolak->total_ditolak);
-      if ($sisa) {
+      // if ($sisa) {
         $select[] = [
           'total_pending' => $usulanPending->total_pending,
           'jml_pending' => $usulanPending->jml_pending,
@@ -1445,7 +1543,7 @@ END AS usulan_status
           'sisa_pagu' => $sisa,
           'pagu' => $pagu
         ];
-      }
+      // }
     }
 
 

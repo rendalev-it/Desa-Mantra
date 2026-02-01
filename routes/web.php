@@ -13,6 +13,9 @@ if (env('APP_ENV') === 'production') {
   URL::forceScheme('https');
 }
 
+
+Route::get('/api/data-penerima',[App\Http\Controllers\DataController::class,'datapenerima']);
+
 Route::get('/bersih',[App\Http\Controllers\AuthController::class,'bersih']);
 Route::get('/pindahtolak',[App\Http\Controllers\AuthController::class,'pindahtolak']);
 Route::get('/getexcel',[App\Http\Controllers\AuthController::class,'getexcel']);
@@ -99,6 +102,8 @@ Route::group(['middleware' => 'auth'], function () {
   Route::post('/filesave',[App\Http\Controllers\UsulanController::class,'filesave'])->name('fileusulansave');
   Route::post('/filesaveba',[App\Http\Controllers\UsulanController::class,'filesaveba'])->name('filesaveba');
   Route::get('/proposal',[App\Http\Controllers\UsulanController::class,'proposal'])->name('proposal');
+
+  Route::get('/berita-acara',[App\Http\Controllers\UsulanController::class,'beritaacara'])->name('beritaacara');
 
 
   Route::group(array('prefix' => 'kecamatan'), function () {

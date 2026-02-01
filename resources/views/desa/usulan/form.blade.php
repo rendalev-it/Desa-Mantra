@@ -3,7 +3,7 @@
 
   <div class="panel-heading panel-add">
     <h3 class="panel-title" ><i class="fa fa-plus-square m-r-10"></i> Form {{$smallTitle}} </h3>
-    <span style="float:right">Usulan Maksimal : Rp. {{number_format($batas_usulan,0,',','.')}}</span> 
+    <span style="float:right">Sisa Pagu : Rp. {{number_format($batas_usulan,0,',','.')}}</span> 
   </div>
 
   <div class="panel-content">

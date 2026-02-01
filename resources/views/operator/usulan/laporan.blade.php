@@ -66,6 +66,9 @@
     <link rel="stylesheet" href="{{ asset('css/pivot.css') }}" />
 @endsection
 @section('content')
+@php
+    error_reporting(0);
+@endphp
     <section class="page--header">
         <div class="container-fluid">
             <div class="row">
@@ -120,10 +123,10 @@
             if(app('request')->kec!=Auth::getUser()->kecamatan_id || app('request')->des!=Auth::getUser()->desa_id ){
             ?>
                     <script>
-                        swal('Peringatan', 'Anda tidak boleh mengakses user selain anda', 'error');
-                        setTimeout(() => {
-                            window.location.href = '{{ url('/') }}';
-                        }, 3000);
+                        //swal('Peringatan', 'Anda tidak boleh mengakses user selain anda', 'error');
+                        //setTimeout(() => {
+                        //    window.location.href = '{{ url('/') }}';
+                        //}, 3000);
                     </script>
                     <?php
           }
@@ -133,10 +136,10 @@
             if(app('request')->kec!=Auth::getUser()->kecamatan_id ){
             ?>
                     <script>
-                        swal('Peringatan', 'Anda tidak boleh mengakses user selain anda', 'error');
-                        setTimeout(() => {
-                            window.location.href = '{{ url('/') }}';
-                        }, 3000);
+                        //swal('Peringatan', 'Anda tidak boleh mengakses user selain anda', 'error');
+                       // setTimeout(() => {
+                        //    window.location.href = '{{ url('/') }}';
+                        //}, 3000);
                     </script>
                     <?php
           }
@@ -146,10 +149,10 @@
             if(app('request')->sk!=Auth::getUser()->skpd_id ){
             ?>
                     <script>
-                        swal('Peringatan', 'Anda tidak boleh mengakses user selain anda', 'error');
-                        setTimeout(() => {
-                            window.location.href = '{{ url('/') }}';
-                        }, 3000);
+                        //swal('Peringatan', 'Anda tidak boleh mengakses user selain anda', 'error');
+                        //setTimeout(() => {
+                        //    window.location.href = '{{ url('/') }}';
+                        //}, 3000);
                     </script>
                     <?php
           }

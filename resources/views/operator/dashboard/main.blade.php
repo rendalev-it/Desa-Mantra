@@ -168,6 +168,7 @@ $tahunaktif = App\Models\TahunAktif::where('is_aktif', 1)->first()->tahun;
     <script src="https://code.highcharts.com/modules/exporting.js"></script>
     <script src="https://code.highcharts.com/modules/export-data.js"></script>
     <script src="https://code.highcharts.com/modules/accessibility.js"></script>
+
     <script type="text/javascript">
         $(document).ready(function() {
 
@@ -184,273 +185,360 @@ $tahunaktif = App\Models\TahunAktif::where('is_aktif', 1)->first()->tahun;
                 $('#form-filter').submit();
             })
 
-            var namaDesa = [];
-            var paguUsulan = [];
+            // Array untuk Label X-Axis
+            var categories = [];
+            // Array untuk Series Data
+            var seriesUsulan = [];
+            var seriesTotalPagu = [];
+
             @if (app('request')->dsi != 'semua')
                 $.ajax({
-                url:"{!! route('usulanPerDesaSemuaDatagridChart') !!}?dsi={{ app('request')->dsi }}&tahun={{ app('request')->tahun }}",
-                method:'post',
-                success:function(res){
-                $.each(res.rows,function (index, kolom) {
-                @if (app('request')->status == 'INPUT')
-                    paguUsulan.push({y:kolom.total_semua/1000000,color:"#"+(kolom.total_semua/8000).toString(16)})
-                @elseif(app('request')->status == 'VERIFIKASI')
-                    paguUsulan.push({y:kolom.total_verif/1000000,color:"#"+(kolom.total_semua/8000).toString(16)})
-                @endif
-                namaDesa.push(kolom.desa_nama)
+                    url: "{!! route('usulanPerDesaSemuaDatagridChart') !!}?dsi={{ app('request')->dsi }}&tahun={{ app('request')->tahun }}",
+                    method: 'post',
+                    success: function(res) {
+                        $.each(res.rows, function(index, kolom) {
+                        if(kolom.status=="draft"){
+                            var nilaiUsulan = 0;
+                            var warnaBar = "";
+
+                            @if (app('request')->status == 'INPUT')
+                                nilaiUsulan = kolom.total_semua;
+                                warnaBar = "#" + (kolom.total_semua / 8000).toString(16);
+                            @elseif (app('request')->status == 'VERIFIKASI')
+                                nilaiUsulan = kolom.total_verif;
+                                warnaBar = "#" + (kolom.total_semua / 8000).toString(16);
+                            @endif
+
+                            // Ambil Total Pagu Langsung
+                            var totalPagu = kolom.pagu ? kolom.pagu : 0;
+
+                            // Push Data Total Pagu (Background)
+                            seriesTotalPagu.push({
+                                y: totalPagu / 1000000,
+                                color: 'rgba(158, 158, 158, 0.3)', // Abu-abu transparan
+                                dataLabels: {
+                                    enabled: true,
+                                    align: 'right', 
+                                }
+                            });
+
+                            // Push Data Usulan (Foreground)
+                            seriesUsulan.push({
+                                y: nilaiUsulan / 1000000,
+                                color: warnaBar
+                            });
+
+                            categories.push(kolom.desa_nama);
+                        }
+                        })
+                    
+                    }
+                }).done(function() {
+                    console.log(categories);
+                    renderChart(categories, seriesUsulan, seriesTotalPagu, 'PROGRESS {{ app("request")->status }} USULAN KECAMATAN ' + nama_kecamatan);
+                    $('.grafik').animateCss('fadeIn');
+                    datagrid.run();
                 })
-            
-                }
-                }).done(function () {
-                Highcharts.chart('container', {
-                chart: {
-                type: 'bar'
-                },
-                title: {
-                text: 'PROGRESS {{ app('request')->status }} USULAN KECAMATAN '+nama_kecamatan
-                },
-                subtitle: {
-                text: ''
-                },
-                xAxis: {
-                categories: namaDesa,
-                labels: {
-                style: {
-                fontSize: '8px',
-                color: 'black'
-                }
-                },
-                title: {
-                text: null
-                }
-                },
-                yAxis: {
-                min: 0,
-                title: {
-                text: 'pagu (juta)',
-                align: 'high'
-                },
-                labels: {
-                overflow: 'justify'
-                }
-                },
-                tooltip: {
-                valueSuffix: ' Juta'
-                },
-                plotOptions: {
-                bar: {
-                dataLabels: {
-                enabled: true
-                }
-                }
-                },
-            
-                credits: {
-                enabled: false
-                },
-                series: [ {
-                name: 'Nilai Usulan',
-                data: paguUsulan
-                }]
-                });
-            
-                $('.grafik').animateCss('fadeIn');
-                datagrid.run();
-                }
-            
-                )
             @else
-                var namaKec=[];
-                var paguUsulan=[];
-            
                 $.ajax({
-                url:"{!! route('usulanPerKecSemuaDatagrid') !!}?dsi=semua&tahun={{ app('request')->tahun }}",
-                method:'post',
-                success:function(res){
-                let warna =
-                ['#A52A2A','#8A2BE2','#5F9EA0','#7FFF00','#D2691E','#FF7F50','#6495ED','#DC143C','#00008B','#B8860B','#A52A2A','#8A2BE2','#5F9EA0','#7FFF00','#D2691E','#DC143C','#00008B','#B8860B','#A52A2A','#8A2BE2','#5F9EA0'];
-                $.each(res.rows,function (index, kolom) {
-                @if (app('request')->status == 'INPUT')
-                    paguUsulan.push({y:kolom.total_semua/1000000,color:'#A52A2A'})
-                @elseif(app('request')->status == 'VERIFIKASI')
-                    paguUsulan.push({y:kolom.total_verif/1000000,color:'#A52A2A'})
-                @endif
-                namaKec.push(kolom.kecamatan_nama)
+                    url: "{!! route('usulanPerKecSemuaDatagrid') !!}?dsi=semua&tahun={{ app('request')->tahun }}",
+                    method: 'post',
+                    success: function(res) {
+                        $.each(res.rows, function(index, kolom) {
+                            var nilaiUsulan = 0;
+                            
+                            @if (app('request')->status == 'INPUT')
+                                nilaiUsulan = kolom.total_semua;
+                            @elseif (app('request')->status == 'VERIFIKASI')
+                                nilaiUsulan = kolom.total_verif;
+                            @endif
+
+                            var totalPagu = kolom.pagu ? kolom.pagu : 0;
+
+                            seriesTotalPagu.push({
+                                y: totalPagu / 1000000,
+                                color: 'rgba(158, 158, 158, 0.3)',
+                                dataLabels: {
+                                    enabled: true,
+                                    align: 'right',
+                                }
+                            });
+
+                            seriesUsulan.push({
+                                y: nilaiUsulan / 1000000,
+                                color: '#A52A2A'
+                            });
+
+                            categories.push(kolom.kecamatan_nama);
+                        })
+
+                    }
+                }).done(function() {
+                    renderChart(categories, seriesUsulan, seriesTotalPagu, 'PROGRESS {{ app("request")->status }} USULAN SEMUA KECAMATAN');
+                    $('.grafik').animateCss('fadeIn');
+                    datagrid.run();
                 })
-            
-                }
-                }).done(function () {
-                Highcharts.chart('container', {
-                chart: {
-                type: 'bar'
-                },
-                title: {
-                text: 'PROGRESS {{ app('request')->status }} USULAN SEMUA KECAMATAN'
-                },
-                subtitle: {
-                text: ''
-                },
-                xAxis: {
-                categories: namaKec,
-                labels: {
-                style: {
-                fontSize: '8px',
-                color: 'black'
-                }
-                },
-                title: {
-                text: null
-                }
-                },
-                yAxis: {
-                min: 0,
-                title: {
-                text: 'pagu (juta)',
-                align: 'high'
-                },
-                labels: {
-                overflow: 'justify'
-                }
-                },
-                tooltip: {
-                valueSuffix: ' Juta'
-                },
-                plotOptions: {
-                bar: {
-                dataLabels: {
-                enabled: true
-                }
-                }
-                },
-            
-                credits: {
-                enabled: false
-                },
-                series: [ {
-                name: 'Nilai Usulan',
-                data: paguUsulan
-                }]
-                });
-            
-                $('.grafik').animateCss('fadeIn');
-                datagrid.run();
-                console.log(namaKec);
-                }
-            
-                )
-            
             @endif
+
+            // Fungsi Render Chart
+            function renderChart(kategori, dataUsulan, dataTotalPagu, judul) {
+                Highcharts.chart('container', {
+                    chart: {
+                        type: 'bar'
+                    },
+                    title: {
+                        text: judul
+                    },
+                    subtitle: {
+                        text: ''
+                    },
+                    xAxis: {
+                        categories: kategori,
+                        labels: {
+                            style: {
+                                fontSize: '8px',
+                                color: 'black'
+                            }
+                        },
+                        title: {
+                            text: null
+                        }
+                    },
+                    yAxis: {
+                        min: 0,
+                        title: {
+                            text: 'Pagu (Juta)',
+                            align: 'high'
+                        },
+                        labels: {
+                            overflow: 'justify'
+                        }
+                    },
+                    tooltip: {
+                        valueSuffix: ' Juta',
+                        shared: true
+                    },
+                    plotOptions: {
+                        series: {
+                            grouping: false, // PENTING: Membuat bar menumpuk (overlap) bukan stack ke samping
+                            shadow: false,
+                            borderWidth: 0,
+                            dataLabels: {
+                                enabled: true,
+                                format: '{point.y:.2f}'
+                            }
+                        }
+                    },
+                    credits: {
+                        enabled: false
+                    },
+                    series: [{
+                        name: 'Total Pagu',
+                        data: dataTotalPagu,
+                        pointPadding: 0, // Agar bar total pagu lebih lebar/penuh
+                        pointPlacement: 0
+                    }, {
+                        name: 'Nilai Usulan',
+                        data: dataUsulan,
+                        pointPadding: 0.1, // Agar bar usulan sedikit lebih kecil (opsional, untuk efek visual)
+                        pointPlacement: 0
+                    }]
+                });
+            }
 
         });
 
         @if (app('request')->dsi != 'semua')
-        
+
             var datagrid = $("#datagrid").datagrid({
-            url : "{!! route('usulanPerDesaSemuaDatagrid') !!}?dsi={{ app('request')->dsi }}&tahun={{ app('request')->tahun }}",
-            primaryField : 'usulan_id',
-            rowNumber : true,
-            rowCheck : false,
-            searchInputElement : '#search',
-            searchFieldElement : '#search-option',
-            pagingElement : '#paging',
-            optionPagingElement : '#option',
-            pageInfoElement : '#info',
-            itemsPerPage : 30,
-            itemsPerPageOption : [30],
-            columns : [
-            {field: 'desa_nama', title: 'Desa', editable: false, sortable: true, width: 100, align: 'left', search: true},
-            {field: 'rp', title: 'Total Semua Usulan', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rp(rowData, rowIndex);
-            }
-            },
-            {field: 'sisa', title: 'Sisa Pagu', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return sisa(rowData, rowIndex);
-            }
-            },
-            {field: 'rpp', title: 'Usulan Diproses', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rpp(rowData, rowIndex);
-            }
-            },
-            {field: 'rpt', title: 'Usulan Diterima', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rpt(rowData, rowIndex);
-            }
-            },
-            {field: 'rpd', title: 'Usulan Dicatatan', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rpd(rowData, rowIndex);
-            }
-            },
-            {field: 'rpf', title: 'Usulan Ditolak', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rpf(rowData, rowIndex);
-            }
-            }
-            ]
+                url: "{!! route('usulanPerDesaSemuaDatagrid') !!}?dsi={{ app('request')->dsi }}&tahun={{ app('request')->tahun }}",
+                primaryField: 'usulan_id',
+                rowNumber: true,
+                rowCheck: false,
+                searchInputElement: '#search',
+                searchFieldElement: '#search-option',
+                pagingElement: '#paging',
+                optionPagingElement: '#option',
+                pageInfoElement: '#info',
+                itemsPerPage: 30,
+                itemsPerPageOption: [30],
+                columns: [{
+                        field: 'desa_nama',
+                        title: 'Desa',
+                        editable: false,
+                        sortable: true,
+                        width: 100,
+                        align: 'left',
+                        search: true
+                    },
+                    {
+                        field: 'rp',
+                        title: 'Total Semua Usulan',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rp(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'sisa',
+                        title: 'Sisa Pagu',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return sisa(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'rpp',
+                        title: 'Usulan Diproses',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rpp(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'rpt',
+                        title: 'Usulan Diterima',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rpt(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'rpd',
+                        title: 'Usulan Dicatatan',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rpd(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'rpf',
+                        title: 'Usulan Ditolak',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rpf(rowData, rowIndex);
+                        }
+                    }
+                ]
             });
-        
+
         @else
             var datagrid = $("#datagrid").datagrid({
-            url : "{!! route('usulanPerKecSemuaDatagrid') !!}?tahun={{ app('request')->tahun }}",
-            primaryField : 'usulan_id',
-            rowNumber : true,
-            rowCheck : false,
-            searchInputElement : '#search',
-            searchFieldElement : '#search-option',
-            pagingElement : '#paging',
-            optionPagingElement : '#option',
-            pageInfoElement : '#info',
-            itemsPerPage : 30,
-            itemsPerPageOption : [30],
-            columns : [
-            {field: 'kecamatan_nama', title: 'Kecamatan', editable: false, sortable: true, width: 100, align: 'left', search:
-            true},
-            {field: 'rp', title: 'Total Semua Usulan', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rp(rowData, rowIndex);
-            }
-            },
-            {field: 'sisa', title: 'Sisa Pagu', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return sisa(rowData, rowIndex);
-            }
-            },
-            {field: 'rpp', title: 'Usulan Diproses', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rpp(rowData, rowIndex);
-            }
-            },
-            {field: 'rpt', title: 'Usulan Diterima', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rpt(rowData, rowIndex);
-            }
-            },
-            {field: 'rpd', title: 'Usulan Dicatatan', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rpd(rowData, rowIndex);
-            }
-            },
-            {field: 'rpf', title: 'Usulan Ditolak', sortable: false, width: 350, align: 'center', search: false,
-            rowStyler: function(rowData, rowIndex) {
-            return rpf(rowData, rowIndex);
-            }
-            }
-            ]
+                url: "{!! route('usulanPerKecSemuaDatagrid') !!}?tahun={{ app('request')->tahun }}",
+                primaryField: 'usulan_id',
+                rowNumber: true,
+                rowCheck: false,
+                searchInputElement: '#search',
+                searchFieldElement: '#search-option',
+                pagingElement: '#paging',
+                optionPagingElement: '#option',
+                pageInfoElement: '#info',
+                itemsPerPage: 30,
+                itemsPerPageOption: [30],
+                columns: [{
+                        field: 'kecamatan_nama',
+                        title: 'Kecamatan',
+                        editable: false,
+                        sortable: true,
+                        width: 100,
+                        align: 'left',
+                        search: true
+                    },
+                    {
+                        field: 'rp',
+                        title: 'Total Semua Usulan',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rp(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'sisa',
+                        title: 'Sisa Pagu',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return sisa(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'rpp',
+                        title: 'Usulan Diproses',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rpp(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'rpt',
+                        title: 'Usulan Diterima',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rpt(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'rpd',
+                        title: 'Usulan Dicatatan',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rpd(rowData, rowIndex);
+                        }
+                    },
+                    {
+                        field: 'rpf',
+                        title: 'Usulan Ditolak',
+                        sortable: false,
+                        width: 350,
+                        align: 'center',
+                        search: false,
+                        rowStyler: function(rowData, rowIndex) {
+                            return rpf(rowData, rowIndex);
+                        }
+                    }
+                ]
             });
-        
+
         @endif
 
         function rp(rowData, rowIndex) {
             var jml = (rowData.jml_semua) ? rowData.jml_semua : 0;
             if (rowData.total_semua < rowData.pagu) {
                 var usulan = '<span style="color:red;">Rp. ' + numberWithdot(rowData.total_semua) + '</span>';
-
             } else {
                 var usulan = 'Rp. ' + numberWithdot(rowData.total_semua);
-
             }
             return jml + ' / ' + usulan;
         }
@@ -494,5 +582,4 @@ $tahunaktif = App\Models\TahunAktif::where('is_aktif', 1)->first()->tahun;
             }
         }
     </script>
-
 @stop

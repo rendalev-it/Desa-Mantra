@@ -164,7 +164,13 @@
                                 {{$v->penerima_rab/$kamus->kamus_harga}} {{$kamus->kamus_satuan}}; &nbsp;
                             @endforeach
                             
-                        @else 
+                        @elseif ($kamus->isu_id == 6)
+                          {{$jml*2}} {{$kamus->kamus_satuan}}
+                        @elseif ($kamus->isu_id == 5)
+                             @foreach($penerima as $key => $v)
+                                {{$v->penerima_rab/$kamus->kamus_harga}} {{$kamus->kamus_satuan}}; &nbsp;
+                            @endforeach 
+                        @else
                             {{$jml}} {{$kamus->kamus_satuan}}
                         @endif
                     </td>

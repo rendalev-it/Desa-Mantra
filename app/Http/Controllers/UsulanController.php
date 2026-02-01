@@ -464,7 +464,7 @@ class UsulanController extends Controller
             $desa = Desa::orderBy('desa_nama', 'asc')->where('kecamatan_id', app('request')->kec)->get();
         }
         $data['desa'] = $desa;
-        $data['skpd'] = Kamus::selectRaw('skpd_nama,id')->join('reff_skpd', 'reff_skpd.id', 'reff_kamus.skpd_id')->where('kamus_tahun', $tahunaktif)->groupBy('skpd_nama', 'id')->get();
+        $data['skpd'] = Kamus::selectRaw('skpd_nama,id')->join('reff_skpd', 'reff_skpd.id', 'reff_kamus.skpd_id')->groupBy('skpd_nama', 'id')->get();
         $data['bidang'] = Bidang::orderBy('bidang_urut', 'asc')->get();
 
         $this->data['title']        = 'Laporan Usulan Desa Mantra';
@@ -546,6 +546,50 @@ class UsulanController extends Controller
         $this->data['smallTitle'] = "";
 
         return view('skpd.ba.main')->with('data', $this->data);
+    }
+    
+    
+    public function beritaacara(Request $request)
+    {
+        $usulan = DB::select("
+            SELECT e.penerima_nama,
+            b.kamus_nama,
+            a.manfaat,
+            b.kamus_harga,
+            COALESCE(NULLIF(replace(e.penerima_volume::text, ','::text, '.'::text)::numeric, NULL::numeric), 1::numeric) AS penerima_volume,
+            b.kamus_harga * COALESCE(NULLIF(replace(e.penerima_volume::text, ','::text, '.'::text)::numeric, NULL::numeric), 1::numeric)::double precision AS penerima_rab,
+            h.skpd_nama,
+            e.penerima_lokasi,
+            c.desa_nama,
+            d.kecamatan_nama,
+            a.usulan_tahun AS tahun
+            -- Tambahkan kolom pembeda jenis usulan jika ada, misal: a.sifat_usulan
+            FROM musrenbang.data_usulan a
+            JOIN musrenbang.reff_kamus b ON b.kamus_id = a.kamus_id
+            JOIN musrenbang.reff_desa c ON c.id = a.desa_id
+            JOIN musrenbang.reff_kecamatan d ON d.id = c.kecamatan_id
+            JOIN musrenbang.data_penerima e ON e.usulan_id = a.usulan_id
+            JOIN musrenbang.reff_skpd h ON h.id = b.skpd_id
+            WHERE a.usulan_deleted = 0 AND a.desa_id <> 10000
+            ORDER BY d.kecamatan_nama, c.desa_nama
+        ");
+
+        $groupedData = [];
+
+        foreach ($usulan as $row) {
+            // Logika penentu Wajib/Pilihan (Sesuaikan dengan kolom database Anda)
+            // Contoh dummy:
+            $jenis = 'pilihan'; 
+            if (in_array($row->kamus_nama,["Honor RT Rp.1.800.000/ tahun","Bantuan kegiatan Dasawisma Rp.1.000.000/ tahun/Dasawisma (Pengajuan per RT maksimal untuk 2 Dasawisma)",
+            "Honor RW Rp.1.800.000/ tahun","Bantuan kegiatan RT Rp.3.200.000/ tahun"])) {
+               $jenis = 'wajib'; 
+           }
+
+            // PERUBAHAN DISINI: Menambah key [$row->kamus_nama]
+            $groupedData[$row->kecamatan_nama][$row->desa_nama][$jenis][$row->kamus_nama][] = $row;
+        }
+       
+        return view('desa.usulan.beritaacara',compact('groupedData'));
     }
 
     public function exportusulanPerOp(Request $request)
@@ -977,7 +1021,7 @@ class UsulanController extends Controller
                             }
                         }
                     }
-                    $menu = '<div class="btn-group"><a href="#" class="dropdown-toggle" data-toggle="dropdown"><i class="fa fa-bars"></i></a>
+                    $menu = '<div class="btn-group"><a href="#"  class="dropdown-toggle" data-toggle="dropdown"><i class="fa fa-bars"></i></a>
                     <ul class="dropdown-menu " style="margin-left:24px;margin-top:-4px; position:relative;">
                     ';
 
@@ -1147,158 +1191,394 @@ class UsulanController extends Controller
         return ['status' => 'success', 'content' => $content];
     }
 
-    public function save(Request $request)
-    {
-        set_time_limit(300);
-        error_reporting(0);
-        if((int)str_replace('.', '', $request->total)==0){
-            $return = ['status' => 'error', 'code' => '500', 'message' => 'Data Gagal Disimpan, Silahkan Coba Lagi !!'];
-            return response()->json($return);
+  public function save0(Request $request)
+{
+    // 1. HAPUS error_reporting(0) agar kita tahu jika ada masalah sistem
+    // error_reporting(0); 
+    set_time_limit(300);
+
+    // Validasi Total Awal
+    $clean_total = (int)str_replace('.', '', $request->total);
+    if ($clean_total == 0) {
+        return response()->json(['status' => 'error', 'code' => '500', 'message' => 'Total Usulan Tidak Boleh 0 atau Format Salah!']);
+    }
+
+    // Rules Validation
+    $rules = [
+        'bidang_id'  => 'required',
+        'isu_id'     => 'required',
+        'kamus_id'   => 'required',
+        'manfaat'    => 'required',
+        'vol'        => 'required',
+        'penerima.*' => 'required',
+        'lat.*'      => 'required',
+        'long.*'     => 'required',
+        'lokasi.*'   => 'required',
+    ];
+
+    // Tambahan Rules berdasarkan Kamus ID
+    if ($request->kamus_id == 47 || $request->kamus_id == 49) {
+        $rules['vol2.*'] = 'required';
+        $rules['rab.*'] = 'required';
+    }
+
+    $messages = [
+        'required' => 'Kolom Harus Diisi',
+    ];
+
+    $validator = Validator::make($request->all(), $rules, $messages);
+
+    if ($validator->fails()) {
+        return $validator->messages();
+    }
+
+    // Cek Pagu / Batas Anggaran
+    $tahunaktif = TahunAktif::where('is_aktif', '1')->first()->tahun;
+    $gettotalnominal = Usulan::selectRaw('SUM(subtotal) as total')
+        ->where('usulan_tahun', $tahunaktif)
+        ->where('usulan_deleted', 0)
+        ->where('data_usulan.desa_id', Auth::getUser()->desa_id)
+        ->value('total') ?? 0; // Pakai value() dan null coalescing agar lebih aman
+
+    $getbataspagu = Setting::where('desa_id', Auth::getUser()->desa_id)->value('setting_batasan_pagu') ?? 0;
+    $batas_usulan = $getbataspagu - $gettotalnominal;
+
+    // Jika Insert Baru (ID kosong) dan Melebihi Batas
+    if (empty($request->id) && $clean_total > $batas_usulan) {
+        return response()->json(['status' => 'error', 'code' => '500', 'message' => 'Usulan Melebihi Batas Anggaran !!']);
+    }
+
+    DB::beginTransaction();
+    try {
+        // --- LOGIC SAVE HEADER (USULAN) ---
+        $dtUsulan = (!empty($request->id)) ? Usulan::find($request->id) : new Usulan;
+        
+        $dtUsulan->bidang_id     = $request->bidang_id;
+        $dtUsulan->isu_id        = $request->isu_id;
+        $dtUsulan->kamus_id      = $request->kamus_id;
+        $dtUsulan->usulan_status = (!empty($request->id)) ? $request->usulan_status : 100;
+        $dtUsulan->manfaat       = $request->manfaat;
+        $dtUsulan->usulan_tahun  = $tahunaktif;
+        
+        // Data yang hanya diupdate jika baru atau logic tertentu
+        if (empty($request->id)) {
+            $dtUsulan->subtotal      = $clean_total;
+            $dtUsulan->usulan_volume = $request->vol;
+            $dtUsulan->desa_id       = Auth::getUser()->desa_id;
+            $dtUsulan->usulan_qr     = $request->usulan_qr;
+            $dtUsulan->usulan_id_qr  = $request->usulan_id_qr;
+            $dtUsulan->created_at    = date('Y-m-d H:i:s');
+            $dtUsulan->user_created  = Auth::getUser()->id;
+            $dtUsulan->ip_created    = $request->ip();
+        } else {
+            // Jika Edit, update nominal dan volume juga agar sinkron
+            $dtUsulan->subtotal      = $clean_total;
+            $dtUsulan->usulan_volume = $request->vol;
         }
-        $rules1 = [
-            'bidang_id'  => 'required',
-            'isu_id'     => 'required',
-            'kamus_id'   => 'required',
-            'manfaat'    => 'required',
-            'vol'        => 'required',
-            'penerima.*' => 'required',
-            'lat.*'      => 'required',
-            'long.*'     => 'required',
-            'lokasi.*'   => 'required',
-        ];
 
-        $rulesTambahan = [];
+        $dtUsulan->satuan       = $request->satuan;
+        $dtUsulan->usulan_deleted = '0';
+        $dtUsulan->skpd_id      = Kamus::where('kamus_id', $request->kamus_id)->value('skpd_id'); // Pakai value lebih cepat
+        $dtUsulan->updated_at   = date('Y-m-d H:i:s');
+        $dtUsulan->user_updated = Auth::getUser()->id;
+        $dtUsulan->ip_updated   = $request->ip();
+        
+        $dtUsulan->save();
+        $idUsulan = $dtUsulan->usulan_id;
 
-        if ($request->kamus_id == 47 || $request->kamus_id == 49) {
-            $rulesTambahan = [
-                'vol2.*' => 'required',
-                'rab.*'  => 'required'
-            ];
+        // --- LOGIC SAVE DETAIL (PENERIMA) ---
+        
+        // BUG FIX: Menggunakan foreach loop agar aman terhadap index array yang tidak urut
+        if (!empty($request->penerima) && is_array($request->penerima)) {
+            
+            // Loop berdasarkan array penerima
+            foreach ($request->penerima as $i => $nama_penerima) {
+                
+                // Ambil ID Penerima jika ada (untuk edit), gunakan null coalescing operator (??) untuk safety
+                $idPenerima = $request->penerima_id[$i] ?? null;
+                
+                // FindOrNew: Cari jika ID ada, Buat baru jika tidak
+                $dtPenerima = (!empty($idPenerima)) ? Penerima::find($idPenerima) : new Penerima;
+
+                // Jika record tidak ditemukan (misal ID dikirim tapi di DB sudah hilang), buat baru
+                if(!$dtPenerima) $dtPenerima = new Penerima;
+
+                $dtPenerima->usulan_id      = $idUsulan;
+                $dtPenerima->penerima_nama  = $nama_penerima;
+                
+                // Gunakan operator ?? '' untuk mencegah error "Undefined index" jika data kosong
+                $dtPenerima->penerima_nik   = $request->nik[$i] ?? '';
+                $dtPenerima->penerima_lat   = $request->lat[$i] ?? 0;
+                $dtPenerima->penerima_long  = $request->long[$i] ?? 0;
+                $dtPenerima->penerima_lokasi= $request->lokasi[$i] ?? '';
+                
+                // Logic RAB per item
+                $rabItem = $request->rab[$i] ?? $request->total;
+                $dtPenerima->penerima_rab   = (int)str_replace('.', '', $rabItem);
+                
+                $dtPenerima->penerima_volume = $request->vol2[$i] ?? 0;
+                
+                // Gabungkan string untuk jenis
+                $jenis_usaha = $request->jenis_usaha[$i] ?? '';
+                $jenis_lain  = $request->jenis[$i] ?? '';
+                $dtPenerima->penerima_jenis = $jenis_usaha . $jenis_lain;
+                
+                $dtPenerima->penerima_manfaat = $request->manfaat;
+                $dtPenerima->penerima_tahun   = $tahunaktif;
+                $dtPenerima->kamus_id         = $request->kamus_id;
+                
+                // Logic Sarpras & Barang
+                $pc       = !empty($request->pc[$i]) ? $request->pc[$i] . ',' : '';
+                $print    = !empty($request->print[$i]) ? $request->print[$i] . ',' : '';
+                $scan     = !empty($request->scan[$i]) ? $request->scan[$i] . ',' : '';
+                $anjungan = !empty($request->anjungan[$i]) ? $request->anjungan[$i] . ',' : '';
+                
+                $sarpras_val = $request->sarpras[$i] ?? '';
+                $dtPenerima->penerima_sarpras = $sarpras_val . $pc . $print . $scan . $anjungan;
+                
+                $dtPenerima->is_perbarui      = 1;
+                $dtPenerima->is_dtks          = $request->dtks[$i] ?? null;
+                $dtPenerima->penerima_ketua   = $request->ketua[$i] ?? null;
+                $dtPenerima->penerima_sk      = $request->no_sk2[$i] ?? null;
+
+                // Reset status usulan jika kondisi tertentu
+                if (in_array($dtPenerima->usulan_status, [8, 10, 12])) {
+                    $dtPenerima->usulan_status = 0;
+                }
+
+                // EKSEKUSI SAVE HANYA SEKALI DI SINI
+                // Ini mencegah bug double save atau skip save
+                $dtPenerima->save();
+            }
         }
 
-        $rules = array_merge($rules1, $rulesTambahan);
-
-        $messages = [
-            'required' => 'Kolom Harus Diisi',
+        // Catat Log Activity
+        $act = (!empty($request->id)) ? 'Edit' : 'Tambah';
+        $requestActivity = [
+            'action_type' => $act . ' data',
+            'message'     => $act . ' Data Usulan oleh ' . Auth::getUser()->username,
+            'created_name'=> Auth::getUser()->username,
         ];
+        Activitys::add($requestActivity);
 
-        $validator = Validator::make($request->all(), $rules, $messages);
+        DB::commit();
+        return response()->json(['status' => 'success', 'code' => '200', 'message' => 'Data Berhasil Disimpan !!']);
 
-        if (!$validator->fails()) {
-            $tahunaktif = TahunAktif::where('is_aktif', '1')->first()->tahun;
-            $gettotalnominal = Usulan::selectRaw('SUM(subtotal) as total')->where('usulan_tahun', $tahunaktif)->where('usulan_deleted', 0)->where('data_usulan.desa_id', Auth::getUser()->desa_id)->first()->total;
-            $getbataspagu = Setting::where('desa_id', Auth::getUser()->desa_id)->first()->setting_batasan_pagu;
-            $batas_usulan = $getbataspagu - $gettotalnominal;
+    } catch (\Exception $e) {
+        DB::rollback();
+        // Return pesan error asli untuk debugging (bisa diubah message-nya saat production)
+        return response()->json([
+            'status' => 'error', 
+            'code' => '500', 
+            'message' => 'Data Gagal Disimpan: ' . $e->getMessage() . ' Line: ' . $e->getLine()
+        ]);
+    }
+}
 
-            if ($request->id == '' && (int)str_replace('.', '', $request->total) > $batas_usulan) {
-                $return = ['status' => 'error', 'code' => '500', 'message' => 'Usulan Melebihi Batas Anggaran !!'];
-            } else {
-                DB::beginTransaction();
+public function save(Request $request)
+{
+    // 1. Setup Awal
+    set_time_limit(300); // 5 Menit timeout
 
-                try {
-                    $dtUsulan = (!empty($request->id)) ? Usulan::find($request->id) : new Usulan;
-                    $dtUsulan->bidang_id = $request->bidang_id;
-                    $dtUsulan->isu_id = $request->isu_id;
-                    $dtUsulan->kamus_id = $request->kamus_id;
-                    $dtUsulan->usulan_status = (!empty($request->id)) ? $request->usulan_status : 100;
-                    $dtUsulan->manfaat = $request->manfaat;
-                    $dtUsulan->usulan_tahun = $tahunaktif;
-                    if (empty($request->id)) {
-                        $dtUsulan->subtotal = (int)str_replace('.', '', $request->total);
-                        $dtUsulan->usulan_volume = $request->vol;
-                    }
-                    $dtUsulan->satuan = $request->satuan;
-                    $dtUsulan->usulan_deleted = '0';
-                    $dtUsulan->desa_id = Auth::getUser()->desa_id;
-                    $dtUsulan->created_at = date('Y-m-d H:i:s');
-                    if (empty($request->id)) {
-                        $dtUsulan->usulan_qr = $request->usulan_qr;
-                        $dtUsulan->usulan_id_qr = $request->usulan_id_qr;
-                    }
+    // 2. Validasi & Bersihkan Format Angka
+    $clean_total = (int)str_replace('.', '', $request->total);
+    if ($clean_total <= 0) {
+        return response()->json([
+            'status' => 'error', 
+            'code' => '500', 
+            'message' => 'Total Usulan Tidak Boleh 0 atau Format Salah!'
+        ]);
+    }
 
-                    $getskpd_id = Kamus::where('kamus_id', $request->kamus_id)->first()->skpd_id;
-                    $dtUsulan->skpd_id = $getskpd_id;
+    // 3. Rules Validation Laravel
+    $rules = [
+        'bidang_id'  => 'required',
+        'isu_id'     => 'required',
+        'kamus_id'   => 'required',
+        'manfaat'    => 'required',
+        'vol'        => 'required',
+        'penerima'   => 'required|array', // Pastikan penerima adalah array
+        'penerima.*' => 'required',
+    ];
 
-                    if (!empty($request->id)) {
-                        $dtUsulan->ip_updated = $request->ip();
-                        $dtUsulan->user_updated = Auth::getUser()->id;
-                    } else {
-                        $dtUsulan->ip_created = $request->ip();
-                    }
-                    $dtUsulan->updated_at = (!empty($request->id)) ? date('Y-m-d H:i:s') : $dtUsulan->updated_at;
-                    if (Auth::getUser()->level_user == 6) {
-                        $dtUsulan->user_created = Auth::getUser()->id;
-                    }
-                    $dtUsulan->save();
+    // Tambahan Rules berdasarkan Kamus ID
+    if (in_array($request->kamus_id, [47, 49])) {
+        $rules['vol2.*'] = 'required';
+        $rules['rab.*']  = 'required';
+    }
 
-                    if (!empty($request->penerima)) {
-                        for ($i = 0; $i < count($request->penerima); $i++) {
-                            $idUsulan = $dtUsulan->usulan_id;
-                            if ($idUsulan) {
-                                $dtPenerima = (!empty($request->penerima_id[$i])) ? Penerima::find($request->penerima_id[$i]) : new Penerima;
-                                $dtPenerima->penerima_nama = $request->penerima[$i];
-                                $dtPenerima->penerima_nik = ($request->nik[$i]) ? $request->nik[$i] : '';
-                                if (empty($request->penerima_id[$i])) {
-                                    $dtPenerima->penerima_rab = ($request->rab[$i]) ? (int)str_replace('.', '', $request->rab[$i]) : (int)str_replace('.', '', $request->total);
-                                    $dtPenerima->penerima_volume = $request->vol2[$i];
-                                }
-                                $dtPenerima->penerima_sk = $request->no_sk2[$i];
-                                $dtPenerima->usulan_id = $idUsulan;
-                                $dtPenerima->kamus_id = $request->kamus_id;
-                                $dtPenerima->penerima_manfaat = $request->manfaat;
-                                $dtPenerima->penerima_ketua = $request->ketua[$i];
-                                $dtPenerima->penerima_lat = $request->lat[$i];
-                                $dtPenerima->penerima_long = $request->long[$i];
-                                $dtPenerima->penerima_lokasi = $request->lokasi[$i];
+    $validator = Validator::make($request->all(), $rules, ['required' => 'Kolom Harus Diisi']);
 
-                                $pc = ($request->pc[$i]) ? $request->pc[$i] . ',' : '';
-                                $print = ($request->print[$i]) ? $request->print[$i] . ',' : '';
-                                $scan = ($request->scan[$i]) ? $request->scan[$i] . ',' : '';
-                                $anjungan = ($request->anjungan[$i]) ? $request->anjungan[$i] . ',' : '';
-                                $barang = $pc . $print . $scan . $anjungan;
+    if ($validator->fails()) {
+        return $validator->messages();
+    }
 
-                                $dtPenerima->penerima_jenis = $request->jenis_usaha[$i] . $request->jenis[$i];
-                                $dtPenerima->is_dtks = $request->dtks[$i];
-                                $dtPenerima->penerima_sarpras = $request->sarpras[$i] . $barang;
-                                $dtPenerima->penerima_tahun = $tahunaktif;
-                                if ($dtPenerima->usulan_status == 8 || $dtPenerima->usulan_status == 10 || $dtPenerima->usulan_status == 12) {
-                                    $dtPenerima->is_perbarui = 1;
-                                }
-                                if (empty($request->penerima_id[$i])) {
-                                    $dtPenerima->usulan_status = 0;
-                                }
-                                $dtPenerima->save();
+    // 4. Cek Pagu / Batas Anggaran
+    $desa_id = Auth::getUser()->desa_id;
+    $tahunaktif = TahunAktif::where('is_aktif', '1')->value('tahun');
 
-                                $act = (!empty($request->id)) ? 'Edit' : 'Tambah';
-                                $requestActivity = [
-                                    'action_type' => $act . ' data',
-                                    'message' => $act . ' Data Usulan ' . $request->penerima[$i],
-                                    'created_name' => Auth::getUser()->username,
-                                ];
-                                Activitys::add($requestActivity);
-                            }
-                        }
+    $gettotalnominal = Usulan::selectRaw('SUM(subtotal) as total')
+        ->where('usulan_tahun', $tahunaktif)
+        ->where('usulan_deleted', 0)
+        ->where('desa_id', $desa_id)
+        ->value('total') ?? 0;
 
-                        $jmlpenerima = Penerima::where("usulan_id",$dtUsulan->usulan_id)->count();
-                        if($jmlpenerima==0){
-                            Usulan::where("usulan_id",$dtUsulan->usulan_id)->delete();
-                            $return = ['status' => 'error', 'code' => '500', 'message' => 'Data Gagal Disimpan !!'];
-                        }
-                    }
-                    
-                    DB::commit();
-                    $return = ['status' => 'success', 'code' => '200', 'message' => 'Data Berhasil Disimpan !!'];
-                } catch (\Exception $e) {
-                    DB::rollback();
-                    $return = ['status' => 'error', 'code' => '500', 'message' => 'Data Gagal Disimpan !!'];
+    $getbataspagu = Setting::where('desa_id', $desa_id)->value('setting_batasan_pagu') ?? 0;
+    $batas_usulan = $getbataspagu - $gettotalnominal;
+
+    // Jika Insert Baru dan Melebihi Batas
+    if (empty($request->id) && $clean_total > $batas_usulan) {
+        return response()->json([
+            'status' => 'error', 
+            'code' => '500', 
+            'message' => 'Usulan Melebihi Batas Anggaran !! Sisa: ' . number_format($batas_usulan)
+        ]);
+    }
+
+    // --- MULAI TRANSAKSI ---
+    DB::beginTransaction(); 
+    try {
+        // A. SIMPAN HEADER (USULAN)
+        $dtUsulan = (!empty($request->id)) ? Usulan::find($request->id) : new Usulan;
+        
+        // Safety check: jika ID ada tapi data tidak ditemukan
+        if(!$dtUsulan) $dtUsulan = new Usulan;
+
+        $dtUsulan->bidang_id     = $request->bidang_id;
+        $dtUsulan->isu_id        = $request->isu_id;
+        $dtUsulan->kamus_id      = $request->kamus_id;
+        $dtUsulan->usulan_status = (!empty($request->id)) ? $request->usulan_status : 100;
+        $dtUsulan->manfaat       = $request->manfaat;
+        $dtUsulan->usulan_tahun  = $tahunaktif;
+        $dtUsulan->satuan        = $request->satuan;
+        $dtUsulan->usulan_deleted = '0';
+        $dtUsulan->skpd_id       = Kamus::where('kamus_id', $request->kamus_id)->value('skpd_id');
+
+        // Isi data create jika baru
+        if (empty($dtUsulan->id)) { 
+            $dtUsulan->desa_id       = $desa_id;
+            $dtUsulan->created_at    = now();
+            $dtUsulan->user_created  = Auth::id();
+            $dtUsulan->ip_created    = $request->ip();
+        } 
+        
+        // Selalu update nominal & volume
+        $dtUsulan->subtotal      = $clean_total;
+        $dtUsulan->usulan_volume = $request->vol;
+        $dtUsulan->updated_at    = now();
+        $dtUsulan->user_updated  = Auth::id();
+        $dtUsulan->ip_updated    = $request->ip();
+
+        // Simpan Header
+        if (!$dtUsulan->save()) {
+            throw new \Exception("Gagal Menyimpan Header Usulan");
+        }
+        $idUsulan = $dtUsulan->usulan_id;
+
+        // B. SIMPAN DETAIL (PENERIMA)
+        $total_input_penerima = count($request->penerima);
+        $total_tersimpan = 0;
+
+        if ($total_input_penerima > 0) {
+            foreach ($request->penerima as $i => $nama_penerima) {
+                
+                // Skip jika nama kosong
+                if(empty($nama_penerima)) continue;
+
+                $idPenerima = $request->penerima_id[$i] ?? null;
+                
+                // Logic FindOrNew yang aman
+                $dtPenerima = null;
+                if($idPenerima) $dtPenerima = Penerima::find($idPenerima);
+                if(!$dtPenerima) $dtPenerima = new Penerima;
+
+                $dtPenerima->usulan_id       = $idUsulan;
+                $dtPenerima->penerima_nama   = $nama_penerima;
+                
+                // Gunakan Null Coalescing (??) untuk mencegah error Undefined Index
+                $dtPenerima->penerima_nik    = $request->nik[$i] ?? '';
+                $dtPenerima->penerima_lat    = $request->lat[$i] ?? 0;
+                $dtPenerima->penerima_long   = $request->long[$i] ?? 0;
+                $dtPenerima->penerima_lokasi = $request->lokasi[$i] ?? '';
+                
+                // Logic RAB Item
+                $rabItem = $request->rab[$i] ?? $request->total;
+                $dtPenerima->penerima_rab    = (int)str_replace('.', '', $rabItem);
+                
+                $dtPenerima->penerima_volume = $request->vol2[$i] ?? 0;
+                
+                // Jenis Usaha
+                $jenis_usaha = $request->jenis_usaha[$i] ?? '';
+                $jenis_lain  = $request->jenis[$i] ?? '';
+                $dtPenerima->penerima_jenis = $jenis_usaha . $jenis_lain;
+                
+                $dtPenerima->penerima_manfaat = $request->manfaat;
+                $dtPenerima->penerima_tahun   = $tahunaktif;
+                $dtPenerima->kamus_id         = $request->kamus_id;
+
+                // Sarpras Logic
+                $sarpras_string = ($request->sarpras[$i] ?? '') . 
+                                  (!empty($request->pc[$i]) ? $request->pc[$i] . ',' : '') .
+                                  (!empty($request->print[$i]) ? $request->print[$i] . ',' : '') .
+                                  (!empty($request->scan[$i]) ? $request->scan[$i] . ',' : '') .
+                                  (!empty($request->anjungan[$i]) ? $request->anjungan[$i] . ',' : '');
+                
+                $dtPenerima->penerima_sarpras = $sarpras_string;
+                $dtPenerima->is_perbarui      = 1;
+                $dtPenerima->is_dtks          = $request->dtks[$i] ?? null;
+                $dtPenerima->penerima_ketua   = $request->ketua[$i] ?? null;
+                $dtPenerima->penerima_sk      = $request->no_sk2[$i] ?? null;
+
+                // Reset Status jika perlu
+                if (in_array($dtPenerima->usulan_status, [8, 10, 12])) {
+                    $dtPenerima->usulan_status = 0;
+                }
+
+                // Coba Simpan Per Item
+                if ($dtPenerima->save()) {
+                    $total_tersimpan++;
                 }
             }
-
-            return response()->json($return);
-        } else {
-            return $validator->messages();
         }
+
+        // C. VALIDASI AKHIR INTEGRITAS DATA
+        // Jika jumlah data yang sukses disimpan tidak sama dengan jumlah input user
+        if ($total_tersimpan !== $total_input_penerima || $total_tersimpan === 0) {
+            // Throw Exception agar masuk ke catch() dan memicu ROLLBACK
+            throw new \Exception("Gagal Menyimpan: Input $total_input_penerima data, tapi hanya $total_tersimpan yang tersimpan.");
+        }
+
+        // D. LOG ACTIVITY
+        $act = (!empty($request->id)) ? 'Edit' : 'Tambah';
+        Activitys::add([
+            'action_type' => $act . ' data',
+            'message'     => "$act Data Usulan Sukses ($total_tersimpan Penerima) oleh " . Auth::getUser()->username,
+            'created_name'=> Auth::getUser()->username,
+        ]);
+
+        // E. COMMIT (Simpan Permanen)
+        DB::commit();
+
+        return response()->json([
+            'status' => 'success', 
+            'code' => '200', 
+            'message' => 'Data Berhasil Disimpan !!'
+        ]);
+
+    } catch (\Exception $e) {
+        // F. ROLLBACK (Batalkan Semua)
+        // Jika ada error di atas (misal jumlah tidak sama), script masuk sini.
+        // Usulan yang tadi dibuat di tahap A akan DIHAPUS otomatis oleh DB.
+        DB::rollback();
+
+        return response()->json([
+            'status' => 'error', 
+            'code' => '500', 
+            'message' => 'Data Gagal Disimpan (Rollback): ' . $e->getMessage()
+        ]);
     }
+}
+
 
     public function proposal(Request $request)
     {
@@ -1511,7 +1791,7 @@ class UsulanController extends Controller
         // return view('qrCode', $data);
     }
 
-    public function filesave(Request $request)
+    public function filesaveold(Request $request)
     {
 
         $rules = [
@@ -1593,6 +1873,109 @@ class UsulanController extends Controller
             return response()->json($return);
         } else {
 
+            return $validator->messages();
+        }
+    }
+
+    public function filesave(Request $request)
+    {
+        $rules = [
+            'file' => 'max:6144', // 2048 KB = 2 MB 4
+        ];
+        
+        $messages = [
+            'max' => 'Ukuran file maksimal adalah 6 MB.',
+        ];
+
+        $validator  = Validator::make($request->all(), $rules, $messages);
+        
+        if (!$validator->fails()) {
+            $dtUsulan = (!empty($request->id)) ? Usulan::find($request->id) : new Usulan;
+
+            // Pastikan data ditemukan sebelum akses properti (Prevent Crash jika ID salah)
+            if (!$dtUsulan) {
+                return response()->json(['status' => 'error', 'code' => '404', 'message' => 'Data Usulan tidak ditemukan.']);
+            }
+
+            // Cek Kamus (Optional: Tambahkan handling jika kamus_id null pada data baru)
+            $kamus = Kamus::where('kamus_id', $dtUsulan->kamus_id)->first();
+            $getnamaUsulan = $kamus ? $kamus->kamus_nama : 'Usulan Baru';
+
+            // Ambil file dari request
+            $file = $request->file('file');
+            
+            // PERBAIKAN 1: Gunakan variabel $file yang konsisten, bukan $request->file
+            $ext_foto = $file->getClientOriginalExtension();
+            
+            $nameFile = md5(base64_encode($request->id).time()) . '.' . $ext_foto;
+            $FileUploadPath = public_path() . '/uploads/file/';
+            
+            // Baca konten file untuk mendeteksi script injection
+            $fileContent = file_get_contents($file->getRealPath());
+
+            // Pola-pola yang dianggap berbahaya
+            $maliciousPatterns = [
+                '/<\?php/i',           // PHP code
+                '/<script>/i',         // HTML <script> tag
+                '/<\/script>/i',       // HTML closing <script> tag
+                '/on\w+=["\'].*?["\']/i', // Inline event handlers
+                '/javascript:/i',      // JavaScript protocol
+                '/eval\(/i',           // eval function
+                '/base64_decode\(/i',  // PHP base64_decode
+                '/system\(/i',         // PHP system()
+            ];
+
+            foreach ($maliciousPatterns as $pattern) {
+                if (preg_match($pattern, $fileContent)) {
+                    $return = ['status' => 'error', 'code' => '500', 'message' => 'File mengandung konten berbahaya dan tidak dapat diunggah.'];
+                    return response()->json($return);
+                }
+            }
+
+            // Pindahkan file
+            $move = $file->move($FileUploadPath, $nameFile);
+
+            if ($move) {
+                $dtUsulan->usulan_file = $nameFile;
+                
+                // PERBAIKAN 2: Bersihkan cache status file agar filesize akurat membaca file baru
+                clearstatcache();
+                
+                $fullPath = $FileUploadPath . $nameFile;
+
+                // PERBAIKAN 3: Cek existence dulu baru filesize agar lebih robust
+                if (file_exists($fullPath) && filesize($fullPath) > 0) {
+                    $sts = 0;
+                    if ($dtUsulan->usulan_status == 3 || $dtUsulan->usulan_status == 4) {
+                        $sts = 1;      
+                    }
+                    if ($dtUsulan->usulan_status == 1 || $dtUsulan->usulan_status == 2) {
+                        $sts = 0;
+                        $dtUsulan->usulan_catatan_kec = $dtUsulan->usulan_catatan_kec .'<br> File Diunggah Ulang pada '.date('d-m-Y H:i:s');
+                    }
+                    $dtUsulan->usulan_status = $sts;
+                }
+                
+                $dtUsulan->save();
+            }
+
+            $act = (!empty($request->id)) ? 'Edit' : 'Tambah';
+            $requestActivity = [
+                'action_type'   =>  $act . ' data',
+                'message'       =>  $act . ' Data File Usulan ' .  $getnamaUsulan,
+                'created_name'  =>  Auth::getUser()->username,
+            ];
+            Activitys::add($requestActivity);
+
+            if ($dtUsulan) {
+                $return = ['status' => 'success', 'code' => '200', 'message' => 'Data Berhasil Disimpan !!'];
+            } else {
+                $return = ['status' => 'error', 'code' => '500', 'message' => 'Data Gagal Disimpan !!'];
+            }
+
+            return response()->json($return);
+            
+        } else {
             return $validator->messages();
         }
     }

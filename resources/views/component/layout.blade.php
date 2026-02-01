@@ -32,6 +32,8 @@
     {{-- <link rel="stylesheet" href="//cdnjs.cloudflare.com/ajax/libs/timepicker/1.3.5/jquery.timepicker.min.css"> --}}
     <link rel="stylesheet" href="{{ asset('css/chosen/chosen.css') }}" />
 
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+
     <style media="screen">
         table.display {
             margin: 0 auto;
@@ -320,23 +322,29 @@
     </div>
     <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.7.1/jquery.min.js" type="text/javascript"></script>
 
-    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyA1MgLuZuyqR_OGY3ob3M52N46TDBRI_9k"></script>
-    {{-- <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyA1MgLuZuyqR_OGY3ob3M52N46TDBRI_9k&callback=initMap"></script> --}}
-
-
-
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
     <script type="text/javascript">
-        // This example displays a marker at the center of Australia.
-        // When the user clicks the marker, an info window opens.
+        // Variabel global
+        var marker;
+        var mapSelect; // Untuk map pemilihan lokasi
+        var mapShow;   // Untuk map menampilkan lokasi
+
+        // Fungsi menampilkan peta (Read Only dengan InfoWindow)
         function initMap(lat, long, p, r, k, d) {
-            const uluru = {
-                lat: lat,
-                lng: long
-            };
-            const map = new google.maps.Map(document.getElementById("googleMap2"), {
-                zoom: 17,
-                center: uluru,
-            });
+            // Hapus map instance jika sudah ada sebelumnya agar tidak error saat dibuka berulang
+            if (mapShow) {
+                mapShow.remove();
+            }
+
+            // Inisialisasi map di div 'googleMap2'
+            mapShow = L.map('googleMap2').setView([lat, long], 17);
+
+            // Tambahkan Tile Layer (OpenStreetMap)
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(mapShow);
+
             const contentString =
                 '<div id="content">' +
                 '<div id="siteNotice">' +
@@ -348,69 +356,84 @@
                 "<h6>Lokasi : " + d + "</h6>" +
                 "</div>" +
                 "</div>";
-            const infowindow = new google.maps.InfoWindow({
-                content: contentString,
-            });
-            const marker = new google.maps.Marker({
-                position: uluru,
-                map,
-                title: "Uluru (Ayers Rock)",
+
+            // Tambahkan Marker
+            const markerShow = L.marker([lat, long]).addTo(mapShow);
+
+            // Tambahkan Popup
+            markerShow.bindPopup(contentString);
+            
+            // Event listener klik marker
+            markerShow.on('click', function() {
+                this.openPopup();
             });
 
-            marker.addListener("click", () => {
-                infowindow.open({
-                    anchor: marker,
-                    map,
-                    shouldFocus: false,
-                });
+            // FIX: Leaflet perlu invalidateSize saat modal dibuka agar tile merender dengan benar
+            setTimeout(function(){ mapShow.invalidateSize()}, 200);
+            
+            // Fix tambahan khusus modal bootstrap
+            $('#exampleModal2').on('shown.bs.modal', function(){
+                setTimeout(function() {
+                    mapShow.invalidateSize();
+                }, 10);
             });
         }
-        // variabel global marker
-        var marker;
 
+        // Fungsi menaruh marker saat pemilihan lokasi
         function taruhMarker(peta, posisiTitik) {
-
             if (marker) {
                 // pindahkan marker
-                marker.setPosition(posisiTitik);
+                marker.setLatLng(posisiTitik);
             } else {
                 // buat marker baru
-                marker = new google.maps.Marker({
-                    position: posisiTitik,
-                    map: peta
-                });
+                marker = L.marker(posisiTitik).addTo(peta);
             }
-            ke = $('#penerimake').val()
+            
+            ke = $('#penerimake').val();
+            
             // isi nilai koordinat ke form
-            document.getElementById("lat").value = posisiTitik.lat();
-            document.getElementById("lng").value = posisiTitik.lng();
-            $('.lat' + ke).val(posisiTitik.lat());
-            $('.long' + ke).val(posisiTitik.lng());
+            // Di Leaflet, latLng object memiliki properti .lat dan .lng (bukan function)
+            document.getElementById("lat").value = posisiTitik.lat;
+            document.getElementById("lng").value = posisiTitik.lng;
+            $('.lat' + ke).val(posisiTitik.lat);
+            $('.long' + ke).val(posisiTitik.lng);
+            
             $('#exampleModal').modal('hide');
-
         }
 
+        // Fungsi inisialisasi peta pemilihan lokasi (Write Mode)
         function initialize() {
-            var propertiPeta = {
-                center: new google.maps.LatLng(
-                    <?= $getkecamatan_id->desa_lat ? $getkecamatan_id->desa_lat : -7.546839 ?>,
-                    <?= $getkecamatan_id->desa_long ? $getkecamatan_id->desa_long : 112.226479 ?>),
-                zoom: 17,
-                mapTypeId: google.maps.MapTypeId.ROADMAP
-            };
+            var defaultLat = <?= $getkecamatan_id->desa_lat ? $getkecamatan_id->desa_lat : -7.546839 ?>;
+            var defaultLng = <?= $getkecamatan_id->desa_long ? $getkecamatan_id->desa_long : 112.226479 ?>;
 
-            var peta = new google.maps.Map(document.getElementById("googleMap"), propertiPeta);
+            // Jika map sudah ada, tidak perlu init ulang, cukup set view
+            if (!mapSelect) {
+                mapSelect = L.map('googleMap').setView([defaultLat, defaultLng], 17);
 
-            // even listner ketika peta diklik
-            google.maps.event.addListener(peta, 'click', function(event) {
-                taruhMarker(this, event.latLng);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                }).addTo(mapSelect);
+
+                // event listener ketika peta diklik
+                mapSelect.on('click', function(e) {
+                    taruhMarker(mapSelect, e.latlng);
+                });
+            } else {
+                mapSelect.setView([defaultLat, defaultLng], 17);
+            }
+            
+            // Fix agar peta muncul sempurna di dalam modal
+            $('#exampleModal').on('shown.bs.modal', function(){
+                setTimeout(function() {
+                    mapSelect.invalidateSize();
+                }, 10);
             });
-
         }
 
-
-        // // event jendela di-load
-        google.maps.event.addDomListener(window, 'load', initialize);
+        // Jalankan initialize saat window load
+        $(window).on('load', function() {
+            initialize();
+        });
     </script>
 </head>
 

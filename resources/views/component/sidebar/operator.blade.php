@@ -12,7 +12,7 @@
             [
                 'route' => route('usulankurang200') . '?sts=' . base64_encode(100) . '&dsi=' . base64_encode(0) . '&kci=' . base64_encode(0),
                 'icon' => 'fas fa-file',
-                'label' => 'Usulan Kurang 200jt',
+                'label' => 'Usulan Kurang',
                 'active' => $data['submn_active'] == 'kurang200',
             ],
             [

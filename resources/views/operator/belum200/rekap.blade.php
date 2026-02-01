@@ -162,6 +162,11 @@
         {field: 'desa_nama', title: 'Desa', editable: false, sortable: true, width: 100, align: 'left', search: true},
         {field: 'jml_semua', title: 'jumlah Usulan', sortable: false, width: 350, align: 'center', search: false
         },
+        {field: 'pgu', title: 'Pagu', sortable: false, width: 350, align: 'center', search: false,
+          rowStyler: function(rowData, rowIndex) {
+            return pgu(rowData, rowIndex);
+          }
+        },
         {field: 'rp', title: 'Total Semua Usulan', sortable: false, width: 350, align: 'center', search: false,
           rowStyler: function(rowData, rowIndex) {
             return rp(rowData, rowIndex);
@@ -178,6 +183,10 @@
 
     function rp(rowData, rowIndex) {
         var usulan = 'Rp. '+numberWithdot(rowData.total_semua);
+        return usulan;
+    }
+    function pgu(rowData, rowIndex) {
+        var usulan = 'Rp. '+numberWithdot(rowData.pagu);
         return usulan;
     }
    

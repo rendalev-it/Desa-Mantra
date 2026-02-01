@@ -1,7 +1,18 @@
 @extends('component.layout')
 
 @section('content')
-
+<style>
+/* 1. Pastikan dropdown keluar dari flow tabel */
+.table-responsive .dropdown-menu,
+.dataTables_wrapper .dropdown-menu {
+    /* position: fixed !important;  */
+    z-index: 999999 !important;
+    
+    /* Trik agar tidak lari ke pojok kiri atas (Reset transform) */
+    top: auto !important;
+    left: auto !important; 
+}
+</style>
     <section class="page--header">
         <div class="container-fluid">
             <div class="row">
@@ -186,7 +197,8 @@
       let alertShown2 = false; // Variabel untuk melacak apakah alert sudah ditampilkan
 
         var t = $('#data-table').DataTable({
-            "scrollX": true,
+            "scrollX": true,      // Aktifkan scroll horizontal
+            "scrollY": false,
             "pageLength": 5,
             "lengthMenu": [
                 [5, 10, 25, 50, 100],

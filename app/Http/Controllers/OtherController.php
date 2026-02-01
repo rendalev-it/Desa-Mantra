@@ -395,7 +395,7 @@ class OtherController extends Controller
   }
 
   function getRT(Request $request){
-    $return['data'] = DB::table("ref_desa_mantra")->where("desa_id",Auth::getUser()->desa_id)->first();
+    $return['data'] = DB::table("ref_desa_mantra_2027")->where("desa_id",Auth::getUser()->desa_id)->first();
     return response()->json($return);
   }
 }

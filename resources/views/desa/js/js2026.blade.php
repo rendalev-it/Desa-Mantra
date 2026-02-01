@@ -338,79 +338,127 @@ $phbn = 1;
             }
         });
     });
-    $(document).on("change", ".rab3", function() {
-        var sum = 0;
-        var harga = $('#harga').val();
-        var minimal = $('#harga').val();
-        if (parseInt(gantiTitikKoma(minimal)) > gantiTitikKoma($(this).val())) {
-            alert('Nilai Usulan (Rp) tidak Boleh Kurang Dari Rp' + minimal);
-            $(this).val('');
-        } else {
-            $(".rab3").each(function() {
-                sum += +gantiTitikKoma($(this).val());
-            });
-            $("#total").val(numberWithCommas(sum));
-        }
-    });
-    $(document).on("change", ".rab", function() {
-        var sum = 0;
-        var harga = $('#harga').val();
-        var minimal = $('#minimal').val();
-        if (parseInt(gantiTitikKoma(harga)) < gantiTitikKoma($(this).val())) {
-            alert('Nilai Usulan (Rp) tidak Boleh Lebih Dari Rp' + harga);
-            $(this).val('');
-        } else if (parseInt(gantiTitikKoma(minimal)) > gantiTitikKoma($(this).val())) {
-            alert('Nilai Usulan (Rp) tidak Boleh Kurang Dari Rp' + minimal);
-            $(this).val('');
-        } else {
-            $(".rab").each(function() {
-                sum += +gantiTitikKoma($(this).val());
-            });
-            $("#total").val(numberWithCommas(sum));
-        }
-    });
-    $(document).on("change", ".rabperdesa", function() {
-        var sum = 0;
-        var harga = $('#harga').val();
-        var minimal = $('#minimal').val();
-        if (parseInt(gantiTitikKoma(harga)) < gantiTitikKoma($(this).val())) {
-            alert('Nilai Usulan (Rp) tidak Boleh Lebih Dari Rp' + harga);
-            $(this).val('');
-        } else if (parseInt(gantiTitikKoma(minimal)) > gantiTitikKoma($(this).val())) {
-            alert('Nilai Usulan (Rp) tidak Boleh Kurang Dari Rp' + minimal);
-            $(this).val('');
-        } else {
-            $(".rabperdesa").each(function() {
-                sum += +gantiTitikKoma($(this).val());
-            });
-            if (sum > parseInt(gantiTitikKoma(harga))) {
-                alert('Total Nilai Usulan (Rp) per Desa tidak Boleh Lebih Dari Rp' + harga);
-                $(this).val('');
-            } else {
-                $("#total").val(numberWithCommas(sum));
-            }
-        }
-    });
-    $(document).on("change", ".rab2", function() {
-        var sum = 0;
-        var harga = $('#harga').val();
-        if ($(this).val() > parseInt(gantiTitikKoma(harga))) {
-            alert('tidak Boleh Lebih Dari Rp 20.000.000');
-            $(this).val('');
-        } else {
+   // Helper kecil untuk mempersingkat dan aman dari NaN
+function getNum(val) {
+    // Pastikan gantiTitikKoma menghasilkan format 1000.00 (titik sebagai desimal)
+    // Gunakan parseFloat agar desimal tidak hilang
+    return parseFloat(gantiTitikKoma(val)) || 0;
+}
 
-            $(".rab2").each(function() {
-                sum += +gantiTitikKoma($(this).val());
-            });
-            if (sum > parseInt(gantiTitikKoma(harga))) {
-                alert('Total tidak Boleh Lebih Dari Rp 20.000.000');
-                $(this).val('');
-            } else {
-                $("#total").val(numberWithCommas(sum));
-            }
-        }
+// 1. Handler .rab3 (Hanya Cek Minimal)
+$(document).on("change", ".rab3", function() {
+    var valInput = getNum($(this).val());
+    var minimal  = getNum($('#minimal').val()); // PERBAIKAN: Sebelumnya $('#harga').val()
+    
+    // Cek Minimal
+    if (valInput < minimal) {
+        alert('Nilai Usulan (Rp) tidak Boleh Kurang Dari Rp ' + numberWithCommas(minimal));
+        $(this).val('');
+        // Kita set valInput jadi 0 karena sudah dikosongkan agar perhitungan sum di bawah akurat
+        valInput = 0; 
+    }
 
+    // Hitung Total
+    var sum = 0;
+    $(".rab3").each(function() {
+        sum += getNum($(this).val());
     });
+    $("#total").val(numberWithCommas(sum));
+});
+
+// 2. Handler .rab (Cek Min & Max per item)
+$(document).on("change", ".rab", function() {
+    var valInput = getNum($(this).val());
+    var harga    = getNum($('#harga').val());   // Max
+    var minimal  = getNum($('#minimal').val()); // Min
+
+    if (valInput > harga) {
+        alert('Nilai Usulan (Rp) tidak Boleh Lebih Dari Rp ' + numberWithCommas(harga));
+        $(this).val('');
+    } else if (valInput < minimal) {
+        alert('Nilai Usulan (Rp) tidak Boleh Kurang Dari Rp ' + numberWithCommas(minimal));
+        $(this).val('');
+    }
+
+    // Hitung Total (Selalu hitung ulang loop untuk memastikan akurasi)
+    var sum = 0;
+    $(".rab").each(function() {
+        sum += getNum($(this).val());
+    });
+    $("#total").val(numberWithCommas(sum));
+});
+
+// 3. Handler .rabperdesa (Cek Min, Max per item, & Max Total Akumulasi)
+$(document).on("change", ".rabperdesa", function() {
+    var valInput = getNum($(this).val());
+    var harga    = getNum($('#harga').val()); // Batas Atas Total & Per Item
+    var minimal  = getNum($('#minimal').val());
+
+    // Validasi Per Item dulu
+    if (valInput > harga) {
+        alert('Nilai Usulan (Rp) tidak Boleh Lebih Dari Rp ' + numberWithCommas(harga));
+        $(this).val('');
+        valInput = 0; // Reset lokal variable
+    } else if (valInput < minimal) {
+        alert('Nilai Usulan (Rp) tidak Boleh Kurang Dari Rp ' + numberWithCommas(minimal));
+        $(this).val('');
+        valInput = 0; // Reset lokal variable
+    }
+
+    // Hitung Total Sementara
+    var sum = 0;
+    $(".rabperdesa").each(function() {
+        sum += getNum($(this).val());
+    });
+
+    // Validasi Total Akumulasi
+    if (sum > harga) {
+        alert('Total Nilai Usulan (Rp) per Desa tidak Boleh Lebih Dari Rp ' + numberWithCommas(harga));
+        $(this).val(''); // Kosongkan input terakhir yang bikin over
+        
+        // PENTING: Hitung ulang sum setelah dikosongkan agar tampilan #total benar
+        sum = 0;
+        $(".rabperdesa").each(function() {
+            sum += getNum($(this).val());
+        });
+    }
+
+    $("#total").val(numberWithCommas(sum));
+});
+
+// 4. Handler .rab2 (Cek Max per item & Max Total hardcoded/variable)
+$(document).on("change", ".rab2", function() {
+    var valInput = getNum($(this).val());
+    var harga    = getNum($('#harga').val()); // Batas Plafon
+    
+    // Perbaikan logic: Apakah batasnya 20jt fix atau ikut variable #harga?
+    // Di sini saya asumsikan ikut #harga agar dinamis. 
+    // Jika memang FIX 20jt, ganti variable 'harga' dengan angka 20000000
+    
+    if (valInput > harga) {
+        alert('Tidak Boleh Lebih Dari Rp ' + numberWithCommas(harga));
+        $(this).val('');
+        valInput = 0;
+    }
+
+    var sum = 0;
+    $(".rab2").each(function() {
+        sum += getNum($(this).val());
+    });
+
+    if (sum > harga) {
+        alert('Total tidak Boleh Lebih Dari Rp ' + numberWithCommas(harga));
+        $(this).val('');
+        
+        // PENTING: Hitung ulang sum
+        sum = 0;
+        $(".rab2").each(function() {
+            sum += getNum($(this).val());
+        });
+    }
+
+    $("#total").val(numberWithCommas(sum));
+});
 
     function formatangka(objek) {
         a = objek.value;
@@ -444,6 +492,15 @@ $phbn = 1;
             $(".penerima").empty();
             var penerima = '';
             $(".no_sk").empty();
+            if(kamus==8){
+                if($('input[name=vol]').val()>1 ){
+                        Alert('Mohon Perhatian',
+                                'Maaf, Maksimal 1 desa 1'
+                        );
+                        $('#total').val('');
+                        $('.btn-submit').hide();
+                }
+            }
             if(kamus==46){
                 if($('input[name=vol]').val()>1 ){
                         Alert('Mohon Perhatian',
@@ -1109,44 +1166,59 @@ $phbn = 1;
         $("#total").val(numberWithCommas(sum));
 
     }
-    function hitungpaving2(vol) {
+  function hitungpaving2(vol) {
+    var sum = 0;
 
-        var sum = 0;
-        for (let i = 0; i < vol; i++) {
-            // alert(i);
-            var volume = $("#vol" + i).val();
-            volume = r_koma(volume);
-            if (volume == '' || isNaN(volume)) {
-                volume = 0
-            }
-            var voll = parseFloat(volume);
-            // alert('vol'+i+'  = '+vol);
-            // alert('vol '+i+'='+vol);
-            var rabb = gantiTitikKoma($("#harga").val());
-            // alert('rabb2'+i+'  = '+rabb);
-            if (rabb == '' || isNaN(rabb)) {
-                rabb = 0;
-            }
-            // alert('rabb'+i+'  = '+rabb);
-            var rab = parseFloat(gantiTitikKoma(rabb));
-            $("#rabb" + i).val(Math.round(voll * rab))
-            // alert('aa'+vol*rab);
-            sum += +parseFloat((Math.round(voll * rab)));
-        }
-        // alert('SUM = '+sum);
-        $("#total").val(numberWithCommas(sum));
+    // 1. OPTIMASI: Ambil harga DILUAR loop (cukup sekali baca) agar tidak berat
+    // Asumsi: gantiTitikKoma mengubah format "140.000" menjadi angka murni 140000
+    var rawHarga = $("#harga").val();
+    var harga = parseFloat(gantiTitikKoma(rawHarga)) || 0;
 
+    for (let i = 0; i < vol; i++) {
+        // 2. Ambil Volume per baris
+        var rawVol = $("#vol" + i).val();
+        
+        // Bersihkan volume & handle jika kosong/error jadi 0
+        var volume = parseFloat(r_koma(rawVol)) || 0;
+
+        // 3. Hitung Subtotal (Hasil masih desimal, misal: 279870.747...)
+        var subTotalRaw = volume * harga;
+
+        // 4. PERBAIKAN UTAMA: Bulatkan dulu ke bilangan bulat terdekat
+        // 279870.747... menjadi 279871
+        var subTotalBulat = Math.round(subTotalRaw);
+
+        // 5. Tampilkan hasil bulat dengan titik ribuan
+        $("#rabb" + i).val(numberWithCommas(subTotalBulat));
+
+        // 6. Akumulasi Total
+        sum += subTotalBulat;
     }
 
-    function checkKey(objek) {
-        var clean = objek.value.replace(/[^0-9,]/g, "")
-            .replace(/(,.*?),(.*,)?/, "$1");
-        // don't move cursor to end if no change
-        if (clean !== objek.value) objek.value = clean;
-    }
+    // 7. Update Total Akhir
+    $("#total").val(numberWithCommas(sum));
+}
 
-    function hitungpaving(a){
-        let subtt = $(`#vol${a}`).val()*$('#harga').val();
-       $(`#rab${a}`).val(numberWithCommas(subtt));
-    }
+  function checkKey(objek) {
+    var clean = objek.value.replace(/[^0-9.]/g, "") // 1. Hapus selain angka & titik
+        .replace(/(\..*?)\..*/g, "$1");             // 2. Cegah titik ganda (double dot)
+    
+    // don't move cursor to end if no change
+    if (clean !== objek.value) objek.value = clean;
+}
+
+   function hitungpaving(a) {
+    // 1. Ambil nilai, ubah ke angka (Float), dan default ke 0 jika kosong/error
+    // parseFloat akan membaca "10.5" sebagai angka desimal yang benar
+    let vol = parseFloat($(`#vol${a}`).val()) || 0;
+    let harga = parseFloat($('#harga').val()) || 0;
+
+    // 2. Lakukan perkalian
+    let subtt = vol * harga;
+
+    // 3. Tampilkan hasil
+    // Opsional: Gunakan .toFixed(0) jika ingin membulatkan hasil (tanpa desimal)
+    // Asumsi: Anda sudah punya fungsi numberWithCommas
+    $(`#rab${a}`).val(numberWithCommas(Math.round(subtt)));
+}
 </script>
